@@ -1,27 +1,53 @@
-from tkinter import Tk, messagebox
+import os
+from contextlib import contextmanager
+
 import psycopg2
+from psycopg2.extras import RealDictCursor
 
-from app import App
-from database import Database
+DB_CONFIG = {
+    "host": os.getenv("DB_HOST", "localhost"),
+    "port": os.getenv("DB_PORT", 5432),
+    "dbname": os.getenv("DB_NAME", "restaurant_ordering"),
+    "user": os.getenv("DB_USER", "postgres"),
+    "password": os.getenv("DB_PASSWORD", "postgres"), # <- password
+}
 
-def main():
-    db = Database()
-    try:
-        db.connect()
-    except psycopg2.OperationalError as err:
-        messagebox.showerror("Database Connection Error", f"Tidak dapat terhubung ke database: {err}")
-        return
+class Database:
+    def __init__(self, config=DB_CONFIG):
+        self.config = config
+        self.connection = None
 
-    app = App(db)
-    # 2     = from menu_frame import MenuFrame -> app.add_screen("menu", MenuFrame)
-    # 3     = app.add_screen("address", AddressFrame)
-    #         app.add_screen("checkout", CheckoutFrame)
-    #         app.add_screen("order_status", OrderStatusFrame)
-    # 4     = app.add_screen("staff_home", StaffHomeFrame)
+    def connect(self):
+        self.connection = psycopg2.connect(**self.config)
 
-    app.show("login")
-    app.run()
-    db.close()
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
 
-    if __name__ == "__main__":
-        main()
+    @contextmanager
+    def transaction(self):
+        cur = self.connection.cursor(cursor_factory=RealDictCursor)
+        try:
+            yield cur
+            self.connection.commit()
+        except Exception as e:
+            self.connection.rollback()
+            raise
+        finally:
+            cur.close()
+
+    def fetch_all(self, sql, params=None):
+        with self.transaction() as cur:
+            cur.execute(sql, params)
+            return cur.fetchall()
+
+    def fetch_one(self, sql, params=None):
+        with self.transaction() as cur:
+            cur.execute(sql, params)
+            return cur.fetchone()
+
+    def execute(self, sql, params=None):
+        with self.transaction() as cur:
+            cur.execute(sql, params)
+            return cur.rowcount
