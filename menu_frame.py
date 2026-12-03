@@ -15,6 +15,7 @@ except ImportError:                           # fallback so this file runs alone
             self.app = app
 
 from cart import Cart, CartError, TAX_RATE
+from image_utils import load_photo, PIL_AVAILABLE
 from menu_repository import MenuRepository, RepositoryError
 from orderable import format_rupiah
 
@@ -85,8 +86,15 @@ class MenuFrame(BaseFrame):
         for t in (self.menu_tree, self.pkg_tree):
             t.bind("<Double-1>", lambda e: self.add_to_cart())
 
-        self.desc_label = ttk.Label(left, text="", wraplength=420, foreground="#555")
-        self.desc_label.grid(row=2, column=0, columnspan=2, sticky="w", pady=4)
+        info = ttk.Frame(left, height=150)          # fixed height so the layout doesn't jump
+        info.grid(row=2, column=0, columnspan=2, sticky="ew", pady=4)
+        info.grid_propagate(False)
+        info.columnconfigure(1, weight=1)
+        self.image_label = ttk.Label(info, text="", width=18, anchor="center")
+        self.image_label.grid(row=0, column=0, padx=(0, 10), sticky="n")
+        self.desc_label = ttk.Label(info, text="", wraplength=300, foreground="#555", justify="left")
+        self.desc_label.grid(row=0, column=1, sticky="nw")
+        self._photo = None
         self.menu_tree.bind("<<TreeviewSelect>>", self._show_description)
         self.pkg_tree.bind("<<TreeviewSelect>>", self._show_description)
         self.notebook.bind("<<NotebookTabChanged>>", self._show_description)
@@ -193,6 +201,13 @@ class MenuFrame(BaseFrame):
     def _show_description(self, *_):
         o = self._selected_orderable()
         self.desc_label.config(text=(o.description or "") if o else "")
+        photo = load_photo(getattr(o, "image", None), (140, 140)) if o else None
+        self._photo = photo                       # keep a reference!
+        if photo:
+            self.image_label.config(image=photo, text="")
+        else:
+            hint = "" if o is None else ("(no image)" if PIL_AVAILABLE else "(pip install pillow)")
+            self.image_label.config(image="", text=hint)
 
     def _selected_orderable(self):
         if self.notebook.index(self.notebook.select()) == 0:
