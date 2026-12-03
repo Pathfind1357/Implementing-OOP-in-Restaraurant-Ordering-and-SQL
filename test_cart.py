@@ -1,4 +1,3 @@
-"""python test_cart.py  -> tests Cart logic without DB or GUI."""
 from decimal import Decimal
 from cart import Cart, CartError
 from menu_item import MenuItem
