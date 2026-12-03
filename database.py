@@ -2,7 +2,7 @@ import os
 from contextlib import contextmanager
 
 import psycopg2
-from psycopg2.extras import ReadDictCursor
+from psycopg2.extras import RealDictCursor
 
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
@@ -27,7 +27,7 @@ class Database:
 
     @contextmanager
     def transaction(self):
-        cur = self.connection.cursor(cursor_factory=ReadDictCursor)
+        cur = self.connection.cursor(cursor_factory=RealDictCursor)
         try:
             yield cur
             self.connection.commit()
