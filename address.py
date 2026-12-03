@@ -1,17 +1,86 @@
--- Sample data for testing (run after creating the tables)
-insert into Menu_Item (name, price, description, category, is_fav_food) values
- ('Nasi Goreng Spesial', 28000, 'Fried rice with chicken, egg and crackers', 'Main Course', true),
- ('Mie Goreng',           25000, 'Stir-fried noodles with vegetables',        'Main Course', false),
- ('Ayam Bakar',           32000, 'Grilled chicken with sambal',               'Main Course', true),
- ('Es Teh Manis',          6000, 'Sweet iced tea',                            'Drink',       false),
- ('Es Jeruk',              9000, 'Fresh orange juice with ice',               'Drink',       false),
- ('Pisang Goreng',        15000, 'Fried banana with cheese',                  'Dessert',     false);
 
-insert into Package_Item (package_name, package_price, package_description) values
- ('Paket Hemat 1', 32000, 'Nasi Goreng Spesial + Es Teh Manis'),
- ('Paket Keluarga', 85000, 'Ayam Bakar, Mie Goreng, 2 drinks');
 
-insert into Includes (package_item_id, item_id)
-select p.package_item_id, m.item_id from Package_Item p, Menu_Item m
-where (p.package_name = 'Paket Hemat 1'  and m.name in ('Nasi Goreng Spesial','Es Teh Manis'))
-   or (p.package_name = 'Paket Keluarga' and m.name in ('Ayam Bakar','Mie Goreng','Es Teh Manis','Es Jeruk'));
+
+# ======================================================================
+# address.py
+# ======================================================================
+
+class Address:
+    def __init__(self, user_id, full_address, label=None, city=None, address_id=None):
+        self.address_id = address_id
+        self.user_id = user_id
+        self.full_address = full_address
+        self.label = label
+        self.city = city
+
+
+# ======================================================================
+# address_repository.py
+# ======================================================================
+
+class AddressRepository:
+    def __init__(self, conn):
+        self.conn = conn  # koneksi psycopg2 dari class Database (nomor 1)
+
+    @staticmethod
+    def _to_address(row):
+        address_id, user_id, full_address, label, city = row
+        return Address(user_id, full_address, label, city, address_id)
+
+    # CREATE
+    def create(self, address):
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO address (user_id, full_address, label, city)
+                       VALUES (%s, %s, %s, %s) RETURNING address_id""",
+                    (address.user_id, address.full_address, address.label, address.city),
+                )
+                address.address_id = cur.fetchone()[0]
+        return address
+
+    # READ
+    def get_by_id(self, address_id):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """SELECT address_id, user_id, full_address, label, city
+                   FROM address WHERE address_id = %s""",
+                (address_id,),
+            )
+            row = cur.fetchone()
+        return self._to_address(row) if row else None
+
+    def get_by_user(self, user_id):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """SELECT address_id, user_id, full_address, label, city
+                   FROM address WHERE user_id = %s ORDER BY address_id""",
+                (user_id,),
+            )
+            rows = cur.fetchall()
+        return [self._to_address(r) for r in rows]
+
+    # UPDATE
+    def update(self, address):
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """UPDATE address
+                       SET full_address = %s, label = %s, city = %s
+                       WHERE address_id = %s""",
+                    (address.full_address, address.label, address.city, address.address_id),
+                )
+                return cur.rowcount > 0
+
+    # DELETE
+    def delete(self, address_id):
+        """Gagal kalau alamat sudah dipakai di Delivery (foreign key)."""
+        try:
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute("DELETE FROM address WHERE address_id = %s", (address_id,))
+                    return cur.rowcount > 0
+        except Exception as e:
+            if getattr(e, "pgcode", None) == "23503":  # foreign_key_violation
+                raise ValueError("Alamat tidak bisa dihapus karena sudah dipakai di pesanan.")
+            raise

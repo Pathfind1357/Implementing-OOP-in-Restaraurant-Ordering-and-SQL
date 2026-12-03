@@ -1,18 +1,32 @@
-# Restaurant Ordering (OOP + SQL)
+from decimal import Decimal
+from cart import Cart, CartError
+from menu import MenuItem, PackageItem
 
-Run: `python main.py`   |   Cart test: `python test_cart.py`
-Database: run `sql/Restaurant Ordering Database v2.sql`, then `sql/dummy_data.sql`.
+nasi = MenuItem(1, "Nasi Goreng", 28000)
+teh = MenuItem(2, "Es Teh", 6000)
+habis = MenuItem(3, "Habis", 1000, is_available=False)
+paket = PackageItem(1, "Paket Hemat", 32000, items=[nasi, teh])
 
-| File | Owner | Contains |
-|---|---|---|
-| main.py, database.py, app.py, user.py | P1 | start-up, Database, App + login/register, User classes + UserRepository |
-| menu.py, cart.py, ui_menu.py | P2 | Orderable, MenuItem, PackageItem, MenuRepository; Cart; MenuFrame, MenuManageFrame |
-| address.py, courier.py, payment.py, order.py, ui_order.py | P3 | Address(+Repo), Courier(+Repo), Payment classes, OrderRepository (place_order transaction), AddressFrame/CheckoutFrame/OrderStatusFrame |
-| staff.py, ui_staff.py | P4 | StaffRepository, ReportRepository; staff screens + ReportFrame |
-| image_utils.py | shared | photo loading helper used by ui_menu |
+c = Cart()
+c.add(nasi, 2, "pedas")
+c.add(nasi, 1)                       # merges -> qty 3
+c.add(paket)
+assert c.get(("menu_item", 1)).quantity == 3 and c.count == 4
+assert c.sub_total == Decimal(3 * 28000 + 32000)
+assert c.tax() == Decimal(round(116000 * 0.11)) and c.total() == c.sub_total + c.tax()
 
-Rules: ui_* files never write SQL; entity files never import ui_* files.
+lines = c.to_order_lines()
+assert lines[0] == {"item_id": 1, "package_item_id": None, "unit_price": Decimal(28000),
+                    "quantity": 3, "notes": "pedas"}
+assert lines[1]["item_id"] is None and lines[1]["package_item_id"] == 1   # chk_details_one_of
 
-Roles (report FR-17): manager = everything; cashier = orders (any status, cancel), no delete; worker = orders (set 'preparing' only) + menu availability.
-Defined once in user.py (PERMISSIONS). Order statuses defined once in order.py (ORDER_STATUSES). Tax rate defined once in cart.py (TAX_RATE).
-Existing database: run  ALTER TABLE "User" ADD CONSTRAINT check_role CHECK (role IS NULL OR role IN ('manager','cashier','worker'));
+for bad in (lambda: c.add(habis), lambda: c.add(teh, 0)):
+    try:
+        bad(); raise SystemExit("should have failed")
+    except CartError:
+        pass
+
+c.set_quantity(("package", 1), 0)
+assert c.get(("package", 1)) is None
+c.clear(); assert c.is_empty
+print("All cart tests passed")

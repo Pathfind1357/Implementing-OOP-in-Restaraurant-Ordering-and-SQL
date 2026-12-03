@@ -1,86 +1,106 @@
+from decimal import Decimal, ROUND_HALF_UP
+
+TAX_RATE = Decimal("0.11")   # team decision: 11%. The only place the rate is defined.
 
 
-
-# ======================================================================
-# address.py
-# ======================================================================
-
-class Address:
-    def __init__(self, user_id, full_address, label=None, city=None, address_id=None):
-        self.address_id = address_id
-        self.user_id = user_id
-        self.full_address = full_address
-        self.label = label
-        self.city = city
+def calc_tax(sub_total, rate=TAX_RATE) -> Decimal:
+    """Tax rounded to whole rupiah. Used by the cart, checkout and order saving."""
+    return (Decimal(sub_total) * Decimal(rate)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
 
 
-# ======================================================================
-# address_repository.py
-# ======================================================================
+class CartError(Exception):
+    pass
 
-class AddressRepository:
-    def __init__(self, conn):
-        self.conn = conn  # koneksi psycopg2 dari class Database (nomor 1)
 
-    @staticmethod
-    def _to_address(row):
-        address_id, user_id, full_address, label, city = row
-        return Address(user_id, full_address, label, city, address_id)
+class CartItem:
+    def __init__(self, orderable, quantity=1, notes=""):
+        self.orderable = orderable
+        self.quantity = quantity
+        self.notes = notes or ""
 
-    # CREATE
-    def create(self, address):
-        with self.conn:
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    """INSERT INTO address (user_id, full_address, label, city)
-                       VALUES (%s, %s, %s, %s) RETURNING address_id""",
-                    (address.user_id, address.full_address, address.label, address.city),
-                )
-                address.address_id = cur.fetchone()[0]
-        return address
+    @property
+    def key(self):
+        return (self.orderable.kind, self.orderable.id)
 
-    # READ
-    def get_by_id(self, address_id):
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """SELECT address_id, user_id, full_address, label, city
-                   FROM address WHERE address_id = %s""",
-                (address_id,),
-            )
-            row = cur.fetchone()
-        return self._to_address(row) if row else None
+    @property
+    def unit_price(self) -> Decimal:
+        return self.orderable.price
 
-    def get_by_user(self, user_id):
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """SELECT address_id, user_id, full_address, label, city
-                   FROM address WHERE user_id = %s ORDER BY address_id""",
-                (user_id,),
-            )
-            rows = cur.fetchall()
-        return [self._to_address(r) for r in rows]
+    @property
+    def subtotal(self) -> Decimal:
+        return self.unit_price * self.quantity
 
-    # UPDATE
-    def update(self, address):
-        with self.conn:
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    """UPDATE address
-                       SET full_address = %s, label = %s, city = %s
-                       WHERE address_id = %s""",
-                    (address.full_address, address.label, address.city, address.address_id),
-                )
-                return cur.rowcount > 0
+    def to_order_line(self) -> dict:
+        """One dict per Order_Details row."""
+        line = dict(self.orderable.order_detail_fields())
+        line.update({
+            "unit_price": self.unit_price,
+            "quantity": self.quantity,
+            "notes": self.notes or None,
+        })
+        return line
 
-    # DELETE
-    def delete(self, address_id):
-        """Gagal kalau alamat sudah dipakai di Delivery (foreign key)."""
-        try:
-            with self.conn:
-                with self.conn.cursor() as cur:
-                    cur.execute("DELETE FROM address WHERE address_id = %s", (address_id,))
-                    return cur.rowcount > 0
-        except Exception as e:
-            if getattr(e, "pgcode", None) == "23503":  # foreign_key_violation
-                raise ValueError("Alamat tidak bisa dihapus karena sudah dipakai di pesanan.")
-            raise
+
+class Cart:
+    def __init__(self):
+        self._items = {}   # key -> CartItem (keeps insertion order)
+
+    # ---- modify ----
+    def add(self, orderable, quantity=1, notes=""):
+        if not orderable.is_available:
+            raise CartError(f"'{orderable.name}' is not available right now.")
+        if quantity < 1:
+            raise CartError("Quantity must be at least 1.")
+        key = (orderable.kind, orderable.id)
+        if key in self._items:
+            item = self._items[key]
+            item.quantity += quantity
+            if notes:
+                item.notes = notes
+        else:
+            item = CartItem(orderable, quantity, notes)
+            self._items[key] = item
+        return item
+
+    def set_quantity(self, key, quantity):
+        if key not in self._items:
+            raise CartError("Item is not in the cart.")
+        if quantity <= 0:
+            self.remove(key)
+        else:
+            self._items[key].quantity = quantity
+
+    def remove(self, key):
+        self._items.pop(key, None)
+
+    def clear(self):
+        self._items.clear()
+
+    # ---- read ----
+    def get(self, key):
+        return self._items.get(key)
+
+    @property
+    def items(self):
+        return list(self._items.values())
+
+    @property
+    def is_empty(self) -> bool:
+        return not self._items
+
+    @property
+    def count(self) -> int:
+        return sum(i.quantity for i in self._items.values())
+
+    @property
+    def sub_total(self) -> Decimal:
+        return sum((i.subtotal for i in self._items.values()), Decimal(0))
+
+    def tax(self, rate=TAX_RATE) -> Decimal:
+        return calc_tax(self.sub_total, rate)
+
+    def total(self, rate=TAX_RATE) -> Decimal:
+        return self.sub_total + self.tax(rate)
+
+    def to_order_lines(self):
+        return [i.to_order_line() for i in self._items.values()]

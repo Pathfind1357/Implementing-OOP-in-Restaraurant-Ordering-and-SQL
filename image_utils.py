@@ -1,81 +1,59 @@
+import os
+import shutil
+import time
+
+try:
+    from PIL import Image
+    PIL_AVAILABLE = True
+except ImportError:
+    Image = None
+    PIL_AVAILABLE = False
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+IMAGES_DIR = os.path.join(BASE_DIR, "images")
 
 
-
-# ======================================================================
-# courier.py
-# ======================================================================
-
-class Courier:
-    def __init__(self, contact, delivery_options=None, id_courier=None):
-        self.id_courier = id_courier
-        self.contact = contact
-        self.delivery_options = delivery_options
+def resolve(path):
+    """Relative/absolute path -> full path if the file exists, else None."""
+    if not path:
+        return None
+    candidates = [path] if os.path.isabs(path) else [os.path.join(BASE_DIR, path), os.path.join(IMAGES_DIR, path)]
+    return next((p for p in candidates if os.path.isfile(p)), None)
 
 
-# ======================================================================
-# courier_repository.py
-# ======================================================================
+def load_image(path, size=(160, 160)):
+    """PIL image shrunk to fit inside `size`, or None if missing/unreadable."""
+    if not PIL_AVAILABLE:
+        return None
+    full = resolve(path)
+    if full is None:
+        return None
+    try:
+        img = Image.open(full).convert("RGB")
+    except Exception:
+        return None
+    img.thumbnail(size)
+    return img
 
-class CourierRepository:
-    def __init__(self, conn):
-        self.conn = conn
 
-    @staticmethod
-    def _to_courier(row):
-        id_courier, contact, delivery_options = row
-        return Courier(contact, delivery_options, id_courier)
+def load_photo(path, size=(160, 160)):
+    """Tkinter-ready image (keep a reference to it, or it disappears!)."""
+    img = load_image(path, size)
+    if img is None:
+        return None
+    from PIL import ImageTk          # imported here so non-GUI code/tests don't need Tk
+    return ImageTk.PhotoImage(img)
 
-    # CREATE
-    def create(self, courier):
-        with self.conn:
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    """INSERT INTO courier (contact, delivery_options)
-                       VALUES (%s, %s) RETURNING id_courier""",
-                    (courier.contact, courier.delivery_options),
-                )
-                courier.id_courier = cur.fetchone()[0]
-        return courier
 
-    # READ
-    def get_by_id(self, id_courier):
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """SELECT id_courier, contact, delivery_options
-                   FROM courier WHERE id_courier = %s""",
-                (id_courier,),
-            )
-            row = cur.fetchone()
-        return self._to_courier(row) if row else None
-
-    def get_all(self):
-        with self.conn.cursor() as cur:
-            cur.execute(
-                "SELECT id_courier, contact, delivery_options FROM courier ORDER BY id_courier"
-            )
-            rows = cur.fetchall()
-        return [self._to_courier(r) for r in rows]
-
-    # UPDATE
-    def update(self, courier):
-        with self.conn:
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    """UPDATE courier SET contact = %s, delivery_options = %s
-                       WHERE id_courier = %s""",
-                    (courier.contact, courier.delivery_options, courier.id_courier),
-                )
-                return cur.rowcount > 0
-
-    # DELETE
-    def delete(self, id_courier):
-        """Gagal kalau kurir sudah pernah dipakai di Delivery (foreign key)."""
-        try:
-            with self.conn:
-                with self.conn.cursor() as cur:
-                    cur.execute("DELETE FROM courier WHERE id_courier = %s", (id_courier,))
-                    return cur.rowcount > 0
-        except Exception as e:
-            if getattr(e, "pgcode", None) == "23503":
-                raise ValueError("Kurir tidak bisa dihapus karena sudah dipakai di pesanan.")
-            raise
+def import_image(src_path):
+    """Copy a chosen file into images/ and return the path to store in the DB."""
+    os.makedirs(IMAGES_DIR, exist_ok=True)
+    src = os.path.abspath(src_path)
+    name = os.path.basename(src)
+    dest = os.path.join(IMAGES_DIR, name)
+    if os.path.abspath(dest) != src:
+        if os.path.exists(dest):                      # same name, different file
+            stem, ext = os.path.splitext(name)
+            dest = os.path.join(IMAGES_DIR, f"{stem}_{int(time.time())}{ext}")
+        shutil.copy2(src, dest)
+    return "images/" + os.path.basename(dest)

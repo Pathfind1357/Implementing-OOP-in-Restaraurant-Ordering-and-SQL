@@ -1,109 +1,167 @@
-import tkinter as tk
-from tkinter import Tk, messagebox
-
-import psycopg2
-
-from address import AddressRepository
-from app import App
-from cart import Cart
-from courier import CourierRepository
-from database import Database
-from order import OrderRepository
-from staff import ReportRepository, StaffRepository
-from ui_menu import MenuFrame
-from ui_order import AddressFrame, CheckoutFrame, OrderStatusFrame
-from ui_staff import (CourierManageFrame, OrderManageFrame, ReportFrame,
-                      StaffHomeFrame, StaffManageFrame)
 
 
-def register_screens(app):
-    """Plug every screen into the App. app.show(name) builds the screen via the function given here.
 
-    Each entry is a function (parent, app, **options) -> frame, so a screen keeps its own
-    constructor and only this file knows how the repositories and callbacks are connected.
+from cart import calc_tax
+
+# One status list, as written in the report (Orders.status).
+ORDER_STATUSES = ("pending", "confirmed", "preparing", "delivering", "completed", "cancelled")
+
+
+# ======================================================================
+# order_repository.py
+# ======================================================================
+
+class OrderRepository:
+    STATUSES = ORDER_STATUSES
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    # ---------- PLACE ORDER ----------
+    def place_order(self, customer_id, cart_items, address_id, courier_id,
+                    payment, delivery_fee=0):
+        """
+        cart_items: list of dict
+            {"item_id": int | None, "package_item_id": int | None,
+             "unit_price": int, "quantity": int, "notes": str | None}
+        payment: objek Payment / subclass-nya (punya .method)
+        Return: order_id. Semua insert dalam 1 transaksi (gagal satu = batal semua).
+        """
+        if not cart_items:
+            raise ValueError("Keranjang kosong.")
+        for i in cart_items:
+            if (i.get("item_id") is None) == (i.get("package_item_id") is None):
+                raise ValueError("Tiap item harus punya salah satu: item_id atau package_item_id.")
+            if i["quantity"] <= 0:
+                raise ValueError("Quantity harus lebih dari 0.")
+
+        sub_total = sum(i["unit_price"] * i["quantity"] for i in cart_items)
+        tax = calc_tax(sub_total)
+        total = sub_total + tax + delivery_fee   # report: total = sub_total + tax + delivery_fee
+        pay_amount = total                       # report: payment.amount == Orders.total
+
+        with self.conn:  # commit kalau sukses, rollback kalau error
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO Orders (customer_id, sub_total, tax, total)
+                       VALUES (%s, %s, %s, %s) RETURNING order_id""",
+                    (customer_id, sub_total, tax, total),
+                )
+                order_id = cur.fetchone()[0]
+
+                for i in cart_items:
+                    cur.execute(
+                        """INSERT INTO Order_Details
+                           (order_id, item_id, package_item_id, unit_price, quantity, notes)
+                           VALUES (%s, %s, %s, %s, %s, %s)""",
+                        (order_id, i.get("item_id"), i.get("package_item_id"),
+                         i["unit_price"], i["quantity"], i.get("notes")),
+                    )
+
+                cur.execute(
+                    "INSERT INTO payment (order_id, amount, method) VALUES (%s, %s, %s)",
+                    (order_id, pay_amount, payment.method),
+                )
+                cur.execute(
+                    """INSERT INTO Delivery (order_id, courier_id, address_id, delivery_fee)
+                       VALUES (%s, %s, %s, %s)""",
+                    (order_id, courier_id, address_id, delivery_fee),
+                )
+        return order_id
+
+    # ---------- READ (dipakai OrderStatusFrame & staff) ----------
+    _ORDER_SELECT = """
+        SELECT o.order_id, o.customer_id, o.staff_id, o.sub_total, o.tax, o.total,
+               o.status, o.order_time,
+               p.method, p.payment_status, p.amount,
+               d.delivery_fee, d.courier_id, d.address_id
+        FROM Orders o
+        LEFT JOIN payment p  ON p.order_id = o.order_id
+        LEFT JOIN Delivery d ON d.order_id = o.order_id
     """
-    conn = lambda: app.db.connection           # repositories get the raw psycopg2 connection
-    user_id = lambda: app.current_user.user_id
+    _COLS = ("order_id", "customer_id", "staff_id", "sub_total", "tax", "total",
+             "status", "order_time", "method", "payment_status", "amount",
+             "delivery_fee", "courier_id", "address_id")
 
-    # ---- P2: menu (MenuFrame already takes (parent, app))
-    app.add_screen("menu", MenuFrame)
+    def _rows_to_dicts(self, rows):
+        return [dict(zip(self._COLS, r)) for r in rows]
 
-    # ---- P3: customer side
-    def address_screen(parent, app, **options):
-        options.setdefault("on_select", lambda address: app.show("checkout"))
-        return AddressFrame(parent, AddressRepository(conn()), user_id(), **options)
+    def get_by_id(self, order_id):
+        with self.conn.cursor() as cur:
+            cur.execute(self._ORDER_SELECT + " WHERE o.order_id = %s", (order_id,))
+            rows = cur.fetchall()
+        result = self._rows_to_dicts(rows)
+        return result[0] if result else None
 
-    def cart_lines():
-        # Cart lines plus the item name, which CheckoutFrame shows in its table
-        return [dict(ci.to_order_line(), name=ci.orderable.name) for ci in app.cart.items]
+    def get_by_customer(self, customer_id):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                self._ORDER_SELECT + " WHERE o.customer_id = %s ORDER BY o.order_time DESC",
+                (customer_id,),
+            )
+            rows = cur.fetchall()
+        return self._rows_to_dicts(rows)
 
-    def order_placed(order_id):
-        app.cart.clear()
-        app.show("order_status")
+    def get_all(self):
+        """Buat staff (nomor 4)."""
+        with self.conn.cursor() as cur:
+            cur.execute(self._ORDER_SELECT + " ORDER BY o.order_time DESC")
+            rows = cur.fetchall()
+        return self._rows_to_dicts(rows)
 
-    def checkout_screen(parent, app, **options):
-        if app.cart is None:
-            app.cart = Cart()
-        return CheckoutFrame(parent, OrderRepository(conn()), AddressRepository(conn()),
-                             CourierRepository(conn()), user_id(),
-                             get_cart_items=cart_lines,
-                             on_order_placed=order_placed,
-                             on_manage_address=lambda: app.show("address"))
+    def get_details(self, order_id):
+        """Isi pesanan (menu / paket) beserta namanya."""
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """SELECT od.order_details_id,
+                          COALESCE(m.name, pk.package_name) AS item_name,
+                          od.unit_price, od.quantity, od.notes
+                   FROM Order_Details od
+                   LEFT JOIN Menu_Item m     ON m.item_id = od.item_id
+                   LEFT JOIN Package_Item pk ON pk.package_item_id = od.package_item_id
+                   WHERE od.order_id = %s ORDER BY od.order_details_id""",
+                (order_id,),
+            )
+            rows = cur.fetchall()
+        cols = ("order_details_id", "item_name", "unit_price", "quantity", "notes")
+        return [dict(zip(cols, r)) for r in rows]
 
-    def order_status_screen(parent, app, **options):
-        return OrderStatusFrame(parent, OrderRepository(conn()), user_id())
+    # ---------- UPDATE / CANCEL / DELETE (buat nomor 4 juga) ----------
+    def update_status(self, order_id, new_status, staff_id=None):
+        if new_status not in self.STATUSES:
+            raise ValueError(f"Status tidak valid: {new_status}")
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """UPDATE Orders
+                       SET status = %s, staff_id = COALESCE(%s, staff_id)
+                       WHERE order_id = %s""",
+                    (new_status, staff_id, order_id),
+                )
+                return cur.rowcount > 0
 
-    app.add_screen("address", address_screen)
-    app.add_screen("checkout", checkout_screen)
-    app.add_screen("order_status", order_status_screen)
+    def cancel_order(self, order_id):
+        """Hanya bisa dibatalkan kalau masih 'pending'."""
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE Orders SET status = 'cancelled' WHERE order_id = %s AND status = 'pending'",
+                    (order_id,),
+                )
+                if cur.rowcount == 0:
+                    raise ValueError("Pesanan tidak ditemukan atau sudah diproses, tidak bisa dibatalkan.")
+                cur.execute(
+                    "UPDATE payment SET payment_status = 'cancelled' WHERE order_id = %s",
+                    (order_id,),
+                )
+        return True
 
-    # ---- P4: staff side (each screen checks the logged-in staff member's role)
-    def open_staff_screen(name):                # StaffHomeFrame buttons: orders / menu / couriers / staff / report
-        app.show("menu" if name == "menu" else f"staff_{name}")
-
-    def back_home():
-        app.show("staff_home")
-
-    def guarded(permission, build):
-        """Show the screen only if the logged-in user is staff whose role has `permission`."""
-        def screen(parent, app, **options):
-            user = app.current_user
-            if not hasattr(user, "can") or not user.can(permission):
-                frame = tk.Frame(parent)
-                tk.Label(frame, text="You do not have access to this screen.").pack(pady=60)
-                return frame
-            return build(parent, app, **options)
-        return screen
-
-    app.add_screen("staff_home", guarded("view_orders", lambda parent, app, **o: StaffHomeFrame(
-        parent, navigate=open_staff_screen, on_logout=app.logout, staff=app.current_user)))
-    app.add_screen("staff_orders", guarded("view_orders", lambda parent, app, **o: OrderManageFrame(
-        parent, StaffRepository(conn()), on_back=back_home, staff=app.current_user)))
-    app.add_screen("staff_couriers", guarded("manage_couriers", lambda parent, app, **o: CourierManageFrame(
-        parent, StaffRepository(conn()), on_back=back_home)))
-    app.add_screen("staff_staff", guarded("manage_staff", lambda parent, app, **o: StaffManageFrame(
-        parent, StaffRepository(conn()), on_back=back_home)))
-    app.add_screen("staff_report", guarded("view_report", lambda parent, app, **o: ReportFrame(
-        parent, ReportRepository(conn()), on_back=back_home)))
-
-
-def main():
-    db = Database()
-    try:
-        db.connect()
-    except psycopg2.OperationalError as err:
-        root = Tk()
-        root.withdraw()
-        messagebox.showerror("Database Connection Error", f"Tidak dapat terhubung ke database: {err}")
-        root.destroy()
-        return
-
-    app = App(db)
-    register_screens(app)
-    app.show("login")
-    app.run()
-    db.close()
-
-
-if __name__ == "__main__":
-    main()
+    def delete_order(self, order_id):
+        """Hapus permanen: anak-anaknya dulu baru Orders."""
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("DELETE FROM Delivery WHERE order_id = %s", (order_id,))
+                cur.execute("DELETE FROM payment WHERE order_id = %s", (order_id,))
+                cur.execute("DELETE FROM Order_Details WHERE order_id = %s", (order_id,))
+                cur.execute("DELETE FROM Orders WHERE order_id = %s", (order_id,))
+                return cur.rowcount > 0
