@@ -1,8 +1,3 @@
-"""MenuFrame: browse menu items / packages, add to cart, view cart.
-
-Expected from Person 1's App object:  app.db, app.current_user (optional),
-app.show_frame(name) (optional). The cart is stored on app.cart so the
-checkout screen can read the same Cart."""
 import tkinter as tk
 from tkinter import ttk, messagebox
 

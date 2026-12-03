@@ -1,5 +1,3 @@
-"""Orderable: abstract base class for anything that can go into the cart
-(a single MenuItem or a PackageItem)."""
 from abc import ABC, abstractmethod
 from decimal import Decimal
 
