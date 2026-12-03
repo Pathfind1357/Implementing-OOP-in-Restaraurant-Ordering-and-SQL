@@ -1,9 +1,3 @@
-"""Helpers for menu item images.
-
-The database (Menu_Item.image) only stores a RELATIVE path such as
-'images/nasi_goreng.jpg'. The picture files live in the 'images' folder next
-to the .py files, so every teammate needs that folder too (commit it to GitHub).
-Needs Pillow:  pip install pillow"""
 import os
 import shutil
 import time
