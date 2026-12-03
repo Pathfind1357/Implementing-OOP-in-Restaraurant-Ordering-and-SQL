@@ -345,6 +345,7 @@ class CheckoutFrame(tk.Frame):
         messagebox.showinfo("Berhasil", f"Pesanan #{order_id} berhasil dibuat.")
         if self.on_order_placed:
             self.on_order_placed(order_id)
+            return
         self.refresh()
 
 

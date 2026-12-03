@@ -13,6 +13,13 @@ class Address:
         self.label = label
         self.city = city
 
+    def short(self):
+        """One-line text for dropdowns, e.g. 'Home - Jl. Merdeka No. 10, Jakarta'"""
+        parts = [self.full_address]
+        if self.city:
+            parts.append(self.city)
+        text = ", ".join(parts)
+        return f"{self.label} - {text}" if self.label else text
 
 # ======================================================================
 # address_repository.py
