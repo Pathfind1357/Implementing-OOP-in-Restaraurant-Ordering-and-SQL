@@ -1,10 +1,3 @@
-"""Run ONLY the menu/cart screen on its own (without Person 1's login) to test it.
-
-    pip install psycopg2-binary
-    python demo_menu.py            # customer view
-    python demo_menu.py staff      # staff view (shows the 'Manage Menu' button)
-
-DB settings come from environment variables (defaults below)."""
 import os
 import sys
 import tkinter as tk
