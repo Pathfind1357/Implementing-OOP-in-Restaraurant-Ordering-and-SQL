@@ -1,6 +1,6 @@
 """MenuManageFrame: staff CRUD screen for Menu_Item and Package_Item."""
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 
 try:
     from base_frame import BaseFrame
@@ -14,6 +14,7 @@ from menu_item import MenuItem
 from menu_repository import MenuRepository, RepositoryError
 from package_item import PackageItem
 from orderable import format_rupiah
+from image_utils import load_photo, import_image, PIL_AVAILABLE
 
 
 def parse_price(text):
@@ -90,6 +91,31 @@ class MenuManageFrame(BaseFrame):
         ttk.Button(b, text="New", command=self._new_item).pack(side="left", padx=3)
         ttk.Button(b, text="Save", command=self._save_item).pack(side="left", padx=3)
         ttk.Button(b, text="Delete", command=self._delete_item).pack(side="left", padx=3)
+
+        ttk.Button(form, text="Browse...", command=self._browse_image).grid(row=3, column=2, padx=4)
+        self.i_preview = ttk.Label(form, text="(no image)", anchor="center")
+        self.i_preview.grid(row=8, column=0, columnspan=2, pady=4)
+        self._preview_photo = None
+        self.i_image.trace_add("write", lambda *_: self._update_preview())
+
+    def _browse_image(self):
+        path = filedialog.askopenfilename(
+            parent=self, title="Choose an image",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.gif *.webp"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            self.i_image.set(import_image(path))   # copies into images/ and stores the relative path
+        except OSError as e:
+            self._error(f"Could not copy the image: {e}")
+
+    def _update_preview(self):
+        photo = load_photo(self.i_image.get().strip(), (120, 120))
+        self._preview_photo = photo               # keep a reference!
+        if photo:
+            self.i_preview.config(image=photo, text="")
+        else:
+            self.i_preview.config(image="", text="(no image)" if PIL_AVAILABLE else "(pip install pillow)")
 
     def _new_item(self):
         self._sel_item_id = None
