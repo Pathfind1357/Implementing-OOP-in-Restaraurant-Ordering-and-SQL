@@ -1,8 +1,3 @@
-"""MenuRepository: all SQL for Menu_Item, Package_Item and Includes.
-
-`db` can be any of: a psycopg2 connection, or your Database class exposing
-.conn / .connection / .get_connection(). If your Database class is different,
-only _connection() below needs to change."""
 from contextlib import contextmanager
 
 import psycopg2
