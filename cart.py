@@ -1,5 +1,3 @@
-"""Cart + CartItem. Pure Python (no DB, no Tkinter) so it is easy to test.
-Person 3 (checkout) reads cart.to_order_lines() to build Order_Details rows."""
 from decimal import Decimal, ROUND_HALF_UP
 
 TAX_RATE = Decimal("0.11")   # change if your team decides on another rate
