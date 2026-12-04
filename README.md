@@ -1,18 +1,84 @@
 # Restaurant Ordering (OOP + SQL)
 
-Run: `python main.py`   |   Cart test: `python test_cart.py`
-Database: run `sql/restaurant_ordering.sql` (schema + dummy data; it drops and rebuilds everything), then `python user.py` once to give the dummy users the password `password123`.
+Desktop restaurant ordering app built with Python (Tkinter) and PostgreSQL.
 
-| File | Owner | Contains |
-|---|---|---|
-| main.py, database.py, app.py, user.py | P1 | start-up, Database, App + login/register, User classes + UserRepository |
-| menu.py, cart.py, ui_menu.py | P2 | Orderable, MenuItem, PackageItem, MenuRepository; Cart; MenuFrame, MenuManageFrame |
-| address.py, courier.py, payment.py, order.py, ui_order.py | P3 | Address(+Repo), Courier(+Repo), Payment classes, OrderRepository (place_order transaction), AddressFrame/CheckoutFrame/OrderStatusFrame |
-| staff.py, ui_staff.py | P4 | StaffRepository, ReportRepository; staff screens + ReportFrame |
-| image_utils.py | shared | photo loading helper used by ui_menu |
+## Requirements
 
-Rules: ui_* files never write SQL; entity files never import ui_* files.
+- Python 3.10 or newer (Tkinter is included with the Windows installer)
+- PostgreSQL 14 or newer, with a user that can create databases (default: `postgres`)
+- DBeaver (optional, for viewing the database)
 
-Roles (report FR-17): manager = everything; cashier = orders (any status, cancel), no delete; worker = orders (set 'preparing' only) + menu availability.
-Defined once in user.py (PERMISSIONS). Order statuses defined once in order.py (ORDER_STATUSES). Tax rate defined once in cart.py (TAX_RATE).
-The role check (manager/cashier/worker) is in the schema. Dummy staff logins after `python user.py` (password123): rina.kasir (cashier), doni.manager (manager), wawan.worker (worker).
+## 1. Install the Python libraries
+
+```powershell
+python -m pip install psycopg2-binary pillow
+```
+
+- `psycopg2-binary` connects Python to PostgreSQL.
+- `pillow` shows the menu photos in `images/`. Without it the app still runs, but photos are replaced by a text message.
+
+Or install from a file: put the two names on separate lines in `requirements.txt`, then run:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+## 2. Create the database
+
+In DBeaver (or psql), connected to the `postgres` database, run:
+
+```sql
+CREATE DATABASE restaurant_ordering TEMPLATE template0 ENCODING 'UTF8';
+```
+
+Use lowercase `restaurant_ordering`. PostgreSQL treats `Restaurant_Ordering` as a different database.
+
+## 3. Create the tables and sample data
+
+Open `sql/restaurant_ordering.sql` in DBeaver, set the active database to `restaurant_ordering`, and run the whole script (Alt+X). It drops and recreates every table, so running it again resets all data.
+
+## 4. Set the database password
+
+The password is not stored in the code. Set it in the same terminal you run the app from:
+
+```powershell
+$env:DB_PASSWORD = "your_postgres_password"
+```
+
+Replace `your_postgres_password` with your own PostgreSQL password. Optional variables, if your setup differs: `DB_HOST` (default `localhost`), `DB_PORT` (default `5432`), `DB_NAME` (default `restaurant_ordering`), `DB_USER` (default `postgres`).
+
+## 5. Give the sample users a real password (once)
+
+```powershell
+python user.py
+```
+
+This sets the password `password123` for the sample accounts.
+
+## 6. Run the app
+
+```powershell
+python main.py
+```
+
+Sample logins (password `password123`):
+
+| Role | Email / Username |
+|---|---|
+| Customer | `budi@mail.com`, `siti@mail.com`, `andi@mail.com` |
+| Manager | `doni.manager` |
+| Cashier | `rina.kasir` |
+| Worker | `wawan.worker` |
+
+Run the cart test with `python test_cart.py`.
+
+## Troubleshooting
+
+| Error | Fix |
+|---|---|
+| `password authentication failed` | `DB_PASSWORD` is not set in this terminal, or it is wrong. Set it again (step 4). |
+| `database "restaurant_ordering" does not exist` | Do step 2. |
+| `relation "User" does not exist` | The SQL script ran on the wrong database. Repeat step 3 on the lowercase one. |
+| `No module named 'psycopg2'` | Run step 1 with the same Python you use for `main.py`. |
+| Menu shows `(pip install pillow)` | Install `pillow` (step 1) and restart the app. |
+| Login fails for sample users | Run `python user.py` (step 5). |
