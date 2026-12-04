@@ -15,6 +15,18 @@ def verify_password(password, stored):
     return hash_password(password) == stored
 
 
+# ---------------------------------------------------------------- staff roles (report: permission matrix FR-17)
+STAFF_ROLES = ("manager", "cashier", "worker")
+
+PERMISSIONS = {
+    "manager": {"view_orders", "update_status", "cancel_order", "delete_order",
+                "manage_menu", "toggle_availability", "manage_couriers", "manage_staff", "view_report"},
+    "cashier": {"view_orders", "update_status", "cancel_order"},
+    "worker":  {"view_orders", "update_status", "toggle_availability"},
+}
+WORKER_STATUSES = ("preparing",)      # a worker may only move an order to 'preparing'
+
+
 # ---------------------------------------------------------------- the classes
 class User(ABC):
     """Superclass: what Customer and Staff share. Abstract, so only a Customer or a Staff exists."""
@@ -57,6 +69,16 @@ class Staff(User):
 
     def role_label(self):
         return self.role.capitalize() if self.role else "Staf"
+
+    def can(self, permission):
+        """True if this staff member's role allows the action (see PERMISSIONS)."""
+        return permission in PERMISSIONS.get(self.role, ())
+
+    def allowed_statuses(self, statuses):
+        """The order statuses this role may set (managers and cashiers: all, workers: preparing only)."""
+        if self.role == "worker":
+            return tuple(s for s in statuses if s in WORKER_STATUSES)
+        return tuple(statuses) if self.can("update_status") else ()
 
     def open_home(self, app):
         app.show("staff_home")            # Person 4's screen
@@ -132,4 +154,4 @@ if __name__ == "__main__":
                    (hash_password("password123"), row["user_id"]))
     db.close()
     print(f"{len(rows)} user diperbarui. Password: password123")
-    print("Pelanggan: budi@mail.com, siti@mail.com, andi@mail.com | Staf: rina.kasir, doni.manager")
+    print("Pelanggan: budi@mail.com, siti@mail.com, andi@mail.com | Staf: rina.kasir (cashier), doni.manager (manager), wawan.worker (worker)")

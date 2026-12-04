@@ -1,15 +1,25 @@
-# models/payment.py
 class Payment:
-    method = None  # disimpan ke kolom payment.method
+    method = None  # saved to the payment.method column (names match the dummy data)
 
     def __init__(self, amount):
         self.amount = amount
 
+
 class CashPayment(Payment):
-    method = "cash"
+    method = "Cash"
+
+
+class QRISPayment(Payment):
+    method = "QRIS"
+
 
 class EWalletPayment(Payment):
-    method = "ewallet"
+    method = "E-Wallet"
+
 
 class TransferPayment(Payment):
-    method = "transfer"
+    method = "Bank Transfer"
+
+
+class CardPayment(Payment):
+    method = "Debit Card"

@@ -1,7 +1,6 @@
 from decimal import Decimal
 from cart import Cart, CartError
-from menu_item import MenuItem
-from package_item import PackageItem
+from menu import MenuItem, PackageItem
 
 nasi = MenuItem(1, "Nasi Goreng", 28000)
 teh = MenuItem(2, "Es Teh", 6000)

@@ -1,6 +1,11 @@
 from decimal import Decimal, ROUND_HALF_UP
 
-TAX_RATE = Decimal("0.11")   # change if your team decides on another rate
+TAX_RATE = Decimal("0.11")   # team decision: 11%. The only place the rate is defined.
+
+
+def calc_tax(sub_total, rate=TAX_RATE) -> Decimal:
+    """Tax rounded to whole rupiah. Used by the cart, checkout and order saving."""
+    return (Decimal(sub_total) * Decimal(rate)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
 
 
 class CartError(Exception):
@@ -92,7 +97,7 @@ class Cart:
         return sum((i.subtotal for i in self._items.values()), Decimal(0))
 
     def tax(self, rate=TAX_RATE) -> Decimal:
-        return (self.sub_total * Decimal(rate)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+        return calc_tax(self.sub_total, rate)
 
     def total(self, rate=TAX_RATE) -> Decimal:
         return self.sub_total + self.tax(rate)

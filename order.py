@@ -1,7 +1,18 @@
+
+
+
+from cart import calc_tax
+
+# One status list, as written in the report (Orders.status).
+ORDER_STATUSES = ("pending", "confirmed", "preparing", "delivering", "completed", "cancelled")
+
+
+# ======================================================================
+# order_repository.py
+# ======================================================================
+
 class OrderRepository:
-    TAX_RATE = 0.10  # TODO: cek ke tim, pajaknya berapa persen
-    # TODO: samain daftar status dengan nomor 4 (staff)
-    STATUSES = ("pending", "confirmed", "preparing", "delivering", "completed", "cancelled")
+    STATUSES = ORDER_STATUSES
 
     def __init__(self, conn):
         self.conn = conn
@@ -25,9 +36,9 @@ class OrderRepository:
                 raise ValueError("Quantity harus lebih dari 0.")
 
         sub_total = sum(i["unit_price"] * i["quantity"] for i in cart_items)
-        tax = round(sub_total * self.TAX_RATE)
-        total = sub_total + tax
-        pay_amount = total + delivery_fee  # asumsi: payment termasuk ongkir
+        tax = calc_tax(sub_total)
+        total = sub_total + tax + delivery_fee   # report: total = sub_total + tax + delivery_fee
+        pay_amount = total                       # report: payment.amount == Orders.total
 
         with self.conn:  # commit kalau sukses, rollback kalau error
             with self.conn.cursor() as cur:

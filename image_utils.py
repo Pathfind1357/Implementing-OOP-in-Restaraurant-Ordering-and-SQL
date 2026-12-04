@@ -17,8 +17,8 @@ def resolve(path):
     """Relative/absolute path -> full path if the file exists, else None."""
     if not path:
         return None
-    full = path if os.path.isabs(path) else os.path.join(BASE_DIR, path)
-    return full if os.path.isfile(full) else None
+    candidates = [path] if os.path.isabs(path) else [os.path.join(BASE_DIR, path), os.path.join(IMAGES_DIR, path)]
+    return next((p for p in candidates if os.path.isfile(p)), None)
 
 
 def load_image(path, size=(160, 160)):
